@@ -13,7 +13,7 @@ void WoWLocationProvider::Configure(const std::wstring& path) {
     // A blank shipped configuration uses only this exact, live-verified build.
     // Explicit custom configurations keep their original verification rules.
     const bool bundled=fingerprint.empty()&&client.sha256=="e7c2a69cb86804eb9e21254b7b45c6a03e532d8b8f94451d9e0855f7535f97c6";
-    if(!bundled&&(client.sha256.empty()||fingerprint!=client.sha256)) {status="Unrecognized executable fingerprint; Default environment";return;}
+    if(!bundled&&(client.sha256.empty()||fingerprint!=client.sha256)) {status="Unknown client (stock 3.3.5 mode): zone presets off, global settings only";return;}
     auto read=[&](const wchar_t* key)->uintptr_t {
         wchar_t value[64]{};GetPrivateProfileStringW(L"LocationProvider",key,L"",value,64,path.c_str());
         wchar_t* end=nullptr;errno=0;const auto n=wcstoull(value,&end,0);

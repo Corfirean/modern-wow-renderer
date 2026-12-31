@@ -220,8 +220,7 @@ inline bool Update(){
  const int curHover=HitItem(px,py);
  hover=dragItem>=0?dragItem:curHover;
  const int editItem=dragItem>=0?dragItem:curHover;
- if(down&&!mouseDown&&editItem>=0&&!renderer::locationtuning::editable&&!renderer::locationtuning::IsGlobal(items[editItem].section))renderer::EnvironmentProfileManager::Instance().WriteMenuReport("blocked control click");
- if(down&&(renderer::locationtuning::editable||(editItem>=0&&renderer::locationtuning::IsGlobal(items[editItem].section)))){
+ if(down&&editItem>=0){ // local preset when verified, global GraphicsEffects.ini otherwise (stock 3.3.5)
   if(!mouseDown&&curHover>=0){auto& i=items[curHover];if(i.kind==KIND_TOGGLE){i.value=!i.value;changed=Save(i);}else dragItem=curHover;}
   if(dragItem>=0){
    auto& i=items[dragItem];const float left=PanelX()+ItemColumn(dragItem)*columnWidth*uiScale;
@@ -252,7 +251,7 @@ inline void Draw(IDirect3DDevice9* d){
  auto label=[&](float xx,float yy,const std::string& text,DWORD color,float right){labels.push_back({xx,yy,right,text,color});};
  Rect(v,x,y,w,panelHeight,0xf5121820);Rect(v,x,y,w,30*uiScale,0xff1b3340);
  label(x+12*uiScale,y+5*uiScale,"Modern WoW Renderer",0xff8effbb,x+w);
- label(x+w-220*uiScale,y+5*uiScale,renderer::locationtuning::editable?"Local preset / F7 close":"Local locked / F7 close",0xffb5cbd6,x+w-12*uiScale);
+ label(x+w-220*uiScale,y+5*uiScale,renderer::locationtuning::editable?"Local preset / F7 close":"Global settings / F7 close",0xffb5cbd6,x+w-12*uiScale);
  for(size_t i=0;i<environmentLines.size();++i)label(x+12*uiScale,y+(36+23*i)*uiScale,environmentLines[i],i?0xffdce5ea:0xffffdc82,x+w-12*uiScale);
  const auto& manager=renderer::EnvironmentProfileManager::Instance();
  const bool zone=renderer::locationtuning::editZone||!renderer::locationtuning::active.areaId;
@@ -261,7 +260,7 @@ inline void Draw(IDirect3DDevice9* d){
  Rect(v,x+595*uiScale,y+132*uiScale,443*uiScale,25*uiScale,!zone?0xff246b47:0xff26343b);
  label(x+162*uiScale,y+135*uiScale,"Entire zone - "+manager.ZoneName(),0xffdce5ea,x+578*uiScale);
  label(x+602*uiScale,y+135*uiScale,renderer::locationtuning::active.areaId?"This subarea - "+manager.AreaName():"Subarea unavailable (Area 0)",0xffdce5ea,x+w-12*uiScale);
- label(x+12*uiScale,y+165*uiScale,!saveError.empty()?saveError:renderer::locationtuning::editable?"Subarea settings override zone settings.":"Local locked: "+manager.TuningBlockedReason()+" | Send MenuDiagnostics.log",0xffb5cbd6,x+w-12*uiScale);
+ label(x+12*uiScale,y+165*uiScale,!saveError.empty()?saveError:renderer::locationtuning::editable?"Subarea settings override zone settings.":"Zone presets off on this client; F7 edits global settings. ("+manager.TuningBlockedReason()+")",0xffb5cbd6,x+w-12*uiScale);
  for(int column=0;column<columns;++column){
   float xx=x+column*columnWidth*uiScale;
   if(column)Rect(v,xx-2*uiScale,ControlsY(),uiScale,panelHeight-196*uiScale,0xff2a3d48);

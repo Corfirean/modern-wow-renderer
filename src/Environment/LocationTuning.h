@@ -42,8 +42,10 @@ inline UINT ReadInt(LPCWSTR section,LPCWSTR key,INT fallback,LPCWSTR path) {
     return value[0]?static_cast<UINT>(wcstol(value,nullptr,10)):static_cast<UINT>(fallback);
 }
 inline bool Save(LPCWSTR section,LPCWSTR key,int value) {
-    if(IsGlobal(section))return !baseFile.empty()&&WritePrivateProfileStringW(section,key,std::to_wstring(value).c_str(),baseFile.c_str())!=0;
-    if(!editable)return false;
+    // Stock 3.3.5 / unknown clients have no verified location, so local
+    // presets stay locked; F7 edits then go to the global GraphicsEffects.ini
+    // instead of being refused. Verified clients keep per-zone presets.
+    if(IsGlobal(section)||!editable)return !baseFile.empty()&&WritePrivateProfileStringW(section,key,std::to_wstring(value).c_str(),baseFile.c_str())!=0;
     const auto scope=Scope(editZone||!active.areaId?1:2)+L"."+section;
     return WritePrivateProfileStringW(scope.c_str(),key,std::to_wstring(value).c_str(),localFile.c_str())!=0;
 }
