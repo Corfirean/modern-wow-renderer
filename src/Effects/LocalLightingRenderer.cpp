@@ -37,11 +37,18 @@ float4 main(float2 uv:TEXCOORD0):COLOR0 {
  float raw=tex2D(depthMap,uv).r;
  if(raw>=.99990||tex2D(waterMask,uv).r>.25) return float4(0,0,0,0);
  float3 p=World(uv,raw);
- float dl=tex2D(depthMap,uv-float2(texel.x,0)).r,dr=tex2D(depthMap,uv+float2(texel.x,0)).r;
- float du=tex2D(depthMap,uv-float2(0,texel.y)).r,dd=tex2D(depthMap,uv+float2(0,texel.y)).r;
- float3 px=abs(Linear(dl)-Linear(raw))<abs(Linear(dr)-Linear(raw))?World(uv-float2(texel.x,0),dl):World(uv+float2(texel.x,0),dr);
- float3 py=abs(Linear(du)-Linear(raw))<abs(Linear(dd)-Linear(raw))?World(uv-float2(0,texel.y),du):World(uv+float2(0,texel.y),dd);
- float3 n=normalize(cross(px-p,py-p));
+ // Reconstruct the normal over a wider baseline. One-texel depth
+ // differences on sloped ground quantize into iso-depth steps, which the
+ // diffuse term turned into horizontal stripe bands around local lights
+ // (visible on the stock 3.3.5 client). Two texels keeps silhouettes
+ // usable thanks to the closer-side pick below while smoothing the steps.
+ float2 step=texel.xy*2.0;
+ float dl=tex2D(depthMap,uv-float2(step.x,0)).r,dr=tex2D(depthMap,uv+float2(step.x,0)).r;
+ float du=tex2D(depthMap,uv-float2(0,step.y)).r,dd=tex2D(depthMap,uv+float2(0,step.y)).r;
+ float3 px=abs(Linear(dl)-Linear(raw))<abs(Linear(dr)-Linear(raw))?World(uv-float2(step.x,0),dl):World(uv+float2(step.x,0),dr);
+ float3 py=abs(Linear(du)-Linear(raw))<abs(Linear(dd)-Linear(raw))?World(uv-float2(0,step.y),du):World(uv+float2(0,step.y),dd);
+ float3 nRaw=cross(px-p,py-p);
+ float3 n=dot(nRaw,nRaw)>1e-10?normalize(nRaw):float3(0,1,0);
  float3 toEye=normalize(cameraPos.xyz-p); if(dot(n,toEye)<0)n=-n;
  float3 sum=0,sourceDebug=0; float visibilityDebug=0; int count=(int)texel.z; int occ=(int)texel.w;
  [loop] for(int i=0;i<8;++i) {
@@ -83,13 +90,16 @@ float4 main(float2 uv:TEXCOORD0):COLOR0 {
  float zu=projection.y/(tex2D(depthMap,uv-float2(0,fullTexel.y)).r-projection.x);
  float zd=projection.y/(tex2D(depthMap,uv+float2(0,fullTexel.y)).r-projection.x);
  float slope=min(abs(zl-receiverZ),abs(zr-receiverZ))+min(abs(zu-receiverZ),abs(zd-receiverZ));
- float tolerance=max(max(.12,receiverZ*.008),slope*max(texel.x/fullTexel.x,texel.y/fullTexel.y)*1.5);
+ float tolerance=max(max(.12,receiverZ*.008),slope*max(texel.x/fullTexel.x,texel.y/fullTexel.y)*2.5);
  float2 size=1/texel.xy; float2 pixel=uv*size-.5; float2 base=floor(pixel); float2 f=frac(pixel);
  float2 o[4]={float2(0,0),float2(1,0),float2(0,1),float2(1,1)};
  float3 light=0; float sum=0; float best=1e9; float3 nearest=0;
  [unroll]for(int i=0;i<4;++i){
   float2 q=(base+o[i]+.5)*texel.xy; float4 s=tex2D(lightMap,q);
-  float d=abs(s.a-receiverZ); float2 aw=1-abs(o[i]-f); float w=max(aw.x*aw.y,.001)*exp(-d/max(tolerance,.01)*3);
+  // Softer depth falloff: at the 0.75 quality-1 scale the sharper weight
+  // oscillated row to row against the receiver depth and modulated the
+  // upsampled light into horizontal stripes.
+  float d=abs(s.a-receiverZ); float2 aw=1-abs(o[i]-f); float w=max(aw.x*aw.y,.01)*exp(-d/max(tolerance,.01)*1.5);
   light+=s.rgb*w;sum+=w;if(d<best){best=d;nearest=s.rgb;}
  }
  light=sum>.02?light/sum:(best<tolerance?nearest:float3(0,0,0));
