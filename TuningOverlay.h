@@ -287,6 +287,36 @@ inline void Draw(IDirect3DDevice9* d){
  d->SetRenderState(D3DRS_ALPHABLENDENABLE,TRUE);d->SetRenderState(D3DRS_SRCBLEND,D3DBLEND_SRCALPHA);d->SetRenderState(D3DRS_DESTBLEND,D3DBLEND_INVSRCALPHA);
  d->SetRenderState(D3DRS_COLORWRITEENABLE,15);check(d->DrawPrimitiveUP(D3DPT_TRIANGLELIST,UINT(v.size()/3),v.data(),sizeof(V)),"DrawPrimitiveUP");
  if(hasFont)for(const auto& l:labels)font.Draw(d,l.x,l.y,l.text,l.color,l.right);
+ // The game hides the system cursor and draws its own cursor sprite as
+ // part of the UI, which this panel (drawn in EndScene, after the UI)
+ // covers. Draw our own arrow on top so the pointer stays visible while
+ // configuring, on stock clients without a hardware-cursor option too.
+ {
+  POINT p{};GetCursorPos(&p);ScreenToClient(creation.hFocusWindow,&p);
+  RECT client{};GetClientRect(creation.hFocusWindow,&client);
+  if(client.right>0&&client.bottom>0&&p.x>=0&&p.y>=0&&p.x<client.right&&p.y<client.bottom){
+   const float cx=float(p.x)*renderWidth/client.right,cy=float(p.y)*renderHeight/client.bottom;
+   const float s=1.25f*uiScale;
+   // Classic arrow outline, tip at the hotspot (0,0).
+   static const float shape[][2]={{0,0},{0,18},{5,13},{8,20},{11,18.5f},{8,12},{14,12}};
+   std::vector<V> cursor;
+   auto arrow=[&](float ox,float oy,float scale,DWORD color){
+    for(int i=1;i+1<7;++i){
+     V a{cx+ox+shape[0][0]*scale,cy+oy+shape[0][1]*scale,0,1,color};
+     V b{cx+ox+shape[i][0]*scale,cy+oy+shape[i][1]*scale,0,1,color};
+     V c{cx+ox+shape[i+1][0]*scale,cy+oy+shape[i+1][1]*scale,0,1,color};
+     cursor.insert(cursor.end(),{a,b,c});
+    }
+   };
+   arrow(-1.5f*s,-1.5f*s,s*1.18f,0xff000000); // black outline
+   arrow(0,0,s,0xffffffff);                    // white fill
+   d->SetVertexShader(nullptr);d->SetPixelShader(nullptr);d->SetFVF(D3DFVF_XYZRHW|D3DFVF_DIFFUSE);d->SetTexture(0,nullptr);
+   d->SetTextureStageState(0,D3DTSS_COLOROP,D3DTOP_SELECTARG1);d->SetTextureStageState(0,D3DTSS_COLORARG1,D3DTA_DIFFUSE);
+   d->SetTextureStageState(0,D3DTSS_ALPHAOP,D3DTOP_SELECTARG1);d->SetTextureStageState(0,D3DTSS_ALPHAARG1,D3DTA_DIFFUSE);
+   d->SetTextureStageState(1,D3DTSS_COLOROP,D3DTOP_DISABLE);
+   check(d->DrawPrimitiveUP(D3DPT_TRIANGLELIST,UINT(cursor.size()/3),cursor.data(),sizeof(V)),"DrawCursor");
+  }
+ }
  check(raw->Apply(),"RestoreState");raw->Release();
 }
 }
