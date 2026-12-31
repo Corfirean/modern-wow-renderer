@@ -15,6 +15,7 @@ class GroundSurfaceCapture {
     ComPtr<IDirect3DVertexShader9> vs;
     ComPtr<IDirect3DPixelShader9> ps;
     IDirect3DDevice9* owner=nullptr;
+    IDirect3DDevice9* shaderOwner=nullptr;
     bool valid=false,terrainReady=false;
     float origin[4]{};
     ULONGLONG lastTick=0;
@@ -22,6 +23,14 @@ class GroundSurfaceCapture {
     bool Ensure(IDirect3DDevice9* d) {
         if(owner==d && texture && depth && vs && ps)return true;
         Reset();owner=d;
+        if(shaderOwner==d && vs && ps) {
+            // Shaders survived Reset; only the default-pool targets below
+            // need recreating.
+            return SUCCEEDED(d->CreateTexture(Size,Size,1,D3DUSAGE_RENDERTARGET,D3DFMT_A16B16G16R16F,D3DPOOL_DEFAULT,texture.GetAddressOf(),nullptr)) &&
+                SUCCEEDED(texture->GetSurfaceLevel(0,surface.GetAddressOf())) &&
+                SUCCEEDED(d->CreateDepthStencilSurface(Size,Size,D3DFMT_D24S8,D3DMULTISAMPLE_NONE,0,TRUE,depth.GetAddressOf(),nullptr));
+        }
+        vs.Reset();ps.Reset();shaderOwner=nullptr;
         const char* vertex=R"(
 float4 mv[4]:register(c0); float4 iv[3]:register(c4);
 float4 camera:register(c7); float4 atlas:register(c8);
@@ -36,6 +45,7 @@ o.h=w.z-atlas.z;o.p=float4((w.x-atlas.x)/256-1.0/1024,-(w.y-atlas.y)/256+1.0/102
         b.Reset();
         if(FAILED(D3DCompile(pixel,strlen(pixel),nullptr,nullptr,nullptr,"main","ps_3_0",D3DCOMPILE_OPTIMIZATION_LEVEL3,0,b.GetAddressOf(),nullptr)))return false;
         if(FAILED(d->CreatePixelShader((DWORD*)b->GetBufferPointer(),ps.GetAddressOf())))return false;
+        shaderOwner=d;
         return SUCCEEDED(d->CreateTexture(Size,Size,1,D3DUSAGE_RENDERTARGET,D3DFMT_A16B16G16R16F,D3DPOOL_DEFAULT,texture.GetAddressOf(),nullptr)) &&
             SUCCEEDED(texture->GetSurfaceLevel(0,surface.GetAddressOf())) &&
             SUCCEEDED(d->CreateDepthStencilSurface(Size,Size,D3DFMT_D24S8,D3DMULTISAMPLE_NONE,0,TRUE,depth.GetAddressOf(),nullptr));
@@ -44,7 +54,7 @@ public:
     static GroundSurfaceCapture& Instance(){// D3D resources must not be released from CRT teardown under loader lock.
         // Reset releases them on device reset/replacement; process exit owns the final lifetime.
         static auto* instance=new GroundSurfaceCapture;return *instance;}
-    void Reset(){texture.Reset();surface.Reset();depth.Reset();vs.Reset();ps.Reset();owner=nullptr;valid=false;terrainReady=false;lastTick=0;}
+    void Reset(){texture.Reset();surface.Reset();depth.Reset();owner=nullptr;valid=false;terrainReady=false;lastTick=0;}
     IDirect3DTexture9* Texture()const{return valid&&terrainReady?texture.Get():nullptr;}
     const float* Origin()const{return origin;}
     static bool IsTerrainVertexShader(uint64_t hash) {

@@ -223,10 +223,8 @@ namespace renderer
             pair.second.normalTexture.Reset();
             pair.second.heightTexture.Reset();
         }
-        for (auto& shader : m_materialPS)
-            shader.Reset();
-        m_objectPS.Reset();
-        m_shaderDevice = nullptr;
+        // Material shaders survive Reset on the same device; the ensure
+        // paths already release them if m_shaderDevice changes.
         m_neutralNormalTexture.Reset();
         m_neutralDevice = nullptr;
     }

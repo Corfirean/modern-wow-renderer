@@ -373,12 +373,9 @@ void Present() {
     keyDown=down;
     frameMatches=0;
 }
-inline void Reset(IDirect3DDevice9* d) {
-    if(cachedShaderDevice == d) {
-        cachedReplacementPS.Reset();
-        cachedReplacementVS.Reset();
-        cachedShaderDevice = nullptr;
-    }
+inline void Reset(IDirect3DDevice9* /*d*/) {
+    // Replacement shaders survive Reset on the same device; the ensure
+    // path recompiles only when cachedShaderDevice actually changes.
 }
 void DrawStatus(IDirect3DDevice9* d,const char* external=nullptr,unsigned line=0) noexcept {
     if(!external&&(!enabled||!showStatus))return;

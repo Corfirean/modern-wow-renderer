@@ -343,12 +343,11 @@ void Finish(IDirect3DDevice9* d) {
 
 void Reset(IDirect3DDevice9* d) {
     Finish(d);
-    legacyShaders.Reset();
+    // legacyShaders stay alive: pixel shaders survive Reset on the same
+    // device, and Ensure() recompiles only if the device object changes.
     legacyTargets.Reset();
     renderer::DepthCapture::Instance().Reset(d);
     renderer::CameraCapture::Instance().Reset();
-    renderer::ShaderCache::Instance().Clear();
-    renderer::DrawCallClassifier::Instance().ClearCache();
     renderer::DirectionalVolumetricLighting::Instance().Reset(d);
     renderer::GroundSurfaceCapture::Instance().Reset();
     renderer::PerformanceProfiler::Instance().Reset(d);

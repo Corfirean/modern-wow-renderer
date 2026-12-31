@@ -139,14 +139,16 @@ void LocalLightingRenderer::Reset(IDirect3DDevice9* device)
     if (m_owner && device && m_owner != device) return;
     m_lightSurface.Reset(); m_lightTexture.Reset();
     m_litSurface.Reset(); m_litTexture.Reset();
-    m_surfaceShader.Reset(); m_compositeShader.Reset();
+    // Shaders survive Reset on the same device; EnsureShaders releases
+    // them only if the device object changes.
     m_owner = nullptr; m_width = m_height = m_lightWidth = m_lightHeight = 0;
     m_format = D3DFMT_UNKNOWN; m_quality = -1; m_sessionDisabled = false;
 }
 
 bool LocalLightingRenderer::EnsureShaders(IDirect3DDevice9* device)
 {
-    if (m_surfaceShader && m_compositeShader) return true;
+    if (m_shaderOwner && m_shaderOwner != device) { m_surfaceShader.Reset(); m_compositeShader.Reset(); m_shaderOwner = nullptr; }
+    if (m_surfaceShader && m_compositeShader) { m_shaderOwner = device; return true; }
     std::string error;
     if (!Compile(device, kSurfaceSource, m_surfaceShader.GetAddressOf(), error) ||
         !Compile(device, kCompositeSource, m_compositeShader.GetAddressOf(), error))
@@ -155,6 +157,7 @@ bool LocalLightingRenderer::EnsureShaders(IDirect3DDevice9* device)
         m_surfaceShader.Reset(); m_compositeShader.Reset(); m_sessionDisabled = true;
         return false;
     }
+    m_shaderOwner = device;
     return true;
 }
 
