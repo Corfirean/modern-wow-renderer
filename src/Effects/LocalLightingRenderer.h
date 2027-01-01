@@ -29,6 +29,7 @@ namespace renderer
 
         std::wstring m_logPath;
         IDirect3DDevice9* m_owner = nullptr;
+        IDirect3DDevice9* m_shaderOwner = nullptr;
         uint32_t m_width = 0;
         uint32_t m_height = 0;
         uint32_t m_lightWidth = 0;

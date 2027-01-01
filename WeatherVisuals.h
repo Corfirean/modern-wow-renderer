@@ -47,6 +47,7 @@ inline float atmosphereHaze = 1.20f;
 
 inline std::wstring mainIni, tuningIni, logPath, basePath;
 inline IDirect3DDevice9* currentDevice = nullptr;
+inline IDirect3DDevice9* shaderDevice = nullptr;
 
 // GPU Resources
 inline ComPtr<IDirect3DPixelShader9> precipitationPS;
@@ -359,6 +360,10 @@ inline void CreateNeutralDepthFallback(IDirect3DDevice9* device)
 inline void EnsureShaders(IDirect3DDevice9* device)
 {
     if (!device) return;
+    if (shaderDevice && shaderDevice != device) {
+        precipitationPS.Reset(); lensDropletsPS.Reset(); nativeParticlePS.Reset();
+    }
+    shaderDevice = device;
     if (precipitationPS && lensDropletsPS && nativeParticlePS) return;
 
     ComPtr<ID3DBlob> codeBlob, errBlob;
@@ -486,9 +491,8 @@ inline void Configure(const std::wstring& base)
 
 inline void Reset(IDirect3DDevice9* device)
 {
-    precipitationPS.Reset();
-    lensDropletsPS.Reset();
-    nativeParticlePS.Reset();
+    // Pixel shaders survive Reset on the same device; keeping them avoids
+    // recompiling the weather HLSL on Alt-Tab/minimize restore.
     sceneCopyTex.Reset();
     sceneCopySurface.Reset();
     copyWidth = 0; copyHeight = 0;

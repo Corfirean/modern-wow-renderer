@@ -335,20 +335,32 @@ void Configure(const std::wstring& base) {
 
 // Frame-scoped DEFAULT resources: persistent textures STAY ALIVE across frames!
 void Finish(IDirect3DDevice9* d) {
-    if (owner && owner != d) return;
-    renderer::DepthCapture::Instance().OnFrameEnd(d);
+    // Always clear, even on a device mismatch: returning early here left
+    // owner/ready/target set forever, so a later frame composited with
+    // resources captured from a previous device/window state.
+    renderer::DepthCapture::Instance().OnFrameEnd(owner ? owner : d);
     surface.Reset(); depth.Reset(); originalDepth.Reset(); target.Reset();
+    // Raw pointers lent to watereffect/FrameContext must not outlive the
+    // frame: the ComPtrs above (and the water mask/depth recreated in
+    // BeforeClear) are their only owners.
+    watereffect::waterMaskSurface = nullptr;
+    watereffect::waterDepthSurface = nullptr;
+    auto& frameCtx = renderer::FrameContext::Current();
+    frameCtx.waterMaskTexture = nullptr;
+    frameCtx.waterDepthTexture = nullptr;
+    frameCtx.depthTexture = nullptr;
+    frameCtx.depthSurface = nullptr;
+    frameCtx.depthAvailable = false;
     owner = nullptr; ready = false; composed = false;
 }
 
 void Reset(IDirect3DDevice9* d) {
     Finish(d);
-    legacyShaders.Reset();
+    // legacyShaders stay alive: pixel shaders survive Reset on the same
+    // device, and Ensure() recompiles only if the device object changes.
     legacyTargets.Reset();
     renderer::DepthCapture::Instance().Reset(d);
     renderer::CameraCapture::Instance().Reset();
-    renderer::ShaderCache::Instance().Clear();
-    renderer::DrawCallClassifier::Instance().ClearCache();
     renderer::DirectionalVolumetricLighting::Instance().Reset(d);
     renderer::GroundSurfaceCapture::Instance().Reset();
     renderer::PerformanceProfiler::Instance().Reset(d);
@@ -418,6 +430,8 @@ void BeforeClear(IDirect3DDevice9* d, DWORD count, const D3DRECT* rects, DWORD f
         if (target && SUCCEEDED(target->GetDesc(&targetDesc))) {
             if (resources.waterMaskOwner != d || resources.waterMaskWidth != targetDesc.Width ||
                 resources.waterMaskHeight != targetDesc.Height || !resources.waterMaskSurface) {
+                watereffect::waterMaskSurface = nullptr;
+                frameCtx.waterMaskTexture = nullptr;
                 resources.waterMask.Reset(); resources.waterMaskSurface.Reset();
                 resources.waterMaskOwner = nullptr; resources.waterMaskWidth = resources.waterMaskHeight = 0;
                 if (SUCCEEDED(d->CreateTexture(targetDesc.Width, targetDesc.Height, 1, D3DUSAGE_RENDERTARGET,
@@ -430,6 +444,8 @@ void BeforeClear(IDirect3DDevice9* d, DWORD count, const D3DRECT* rects, DWORD f
             }
             if (resources.waterMaskOwner != d || resources.waterMaskWidth != targetDesc.Width ||
                 resources.waterMaskHeight != targetDesc.Height || !resources.waterDepthSurface) {
+                watereffect::waterDepthSurface = nullptr;
+                frameCtx.waterDepthTexture = nullptr;
                 resources.waterDepth.Reset(); resources.waterDepthSurface.Reset();
                 D3DFORMAT depthFmt = D3DFMT_R32F;
                 if (FAILED(d->CreateTexture(targetDesc.Width, targetDesc.Height, 1, D3DUSAGE_RENDERTARGET,
@@ -726,6 +742,10 @@ template<class DrawCall> void ShadowDraw(IDirect3DDevice9* d, const renderer::Dr
 
 bool Composite(IDirect3DDevice9* d) {
     if (!HasActiveEffects()) return true;
+    // Never composite a frame whose capture is gone or belongs to another
+    // device (minimize/Alt-Tab restore, device reset): target/depth would
+    // be stale surfaces and the copy/draw faults inside d3d9.dll.
+    if (!d || owner != d || !target || !surface || !depth) return false;
 
     renderer::ScopedCpuTimer totalTimer(renderer::PerfStage::TotalInjectedFrame);
     renderer::ScopedCpuTimer compTimer(renderer::PerfStage::LegacyComposite);

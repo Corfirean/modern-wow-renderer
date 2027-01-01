@@ -127,8 +127,22 @@ void DrawAtmosphere(IDirect3DDevice9*)
 
 void RestoreDeviceHooksAfterReset(IDirect3DDevice9* device);
 
+// True while the game window is minimized or the device is lost/not yet
+// reset (fullscreen Alt-Tab). In that state Present returns immediately
+// without waiting for vsync, so running the full effect pipeline here
+// only spins the CPU and stutters the desktop and the restore.
+bool DeviceUnavailable(IDirect3DDevice9* device)
+{
+    if (!device) return true;
+    if (device->TestCooperativeLevel() != D3D_OK) return true;
+    D3DDEVICE_CREATION_PARAMETERS creation{};
+    return SUCCEEDED(device->GetCreationParameters(&creation)) &&
+        creation.hFocusWindow && IsIconic(creation.hFocusWindow);
+}
+
 HRESULT WINAPI HookedEndScene(IDirect3DDevice9* device)
 {
+    if (DeviceUnavailable(device)) return g_originalEndScene(device);
     DrawAtmosphere(device);
     g_drawingOverlay=true;
     if(unified){if(graphicsShowStatus){watereffect::DrawStatus(device,graphicsActive?"FX ON":"FX OFF",0);
@@ -145,6 +159,19 @@ HRESULT WINAPI HookedEndScene(IDirect3DDevice9* device)
 }
 
 HRESULT WINAPI HookedPresent(IDirect3DDevice9* d,const RECT* a,const RECT* b,HWND w,const RGNDATA* r) {
+    if (!originalPresent) return D3DERR_INVALIDCALL;
+    if (DeviceUnavailable(d)) {
+        // Minimized / device lost: skip every effect pass and yield the
+        // frame instead of spinning Present at full CPU. Still finish the
+        // captured frame: leaving DepthCapture/volume holding the INTZ
+        // surface and backbuffer from before the minimize made the first
+        // restored frame composite with stale resources (and blocked every
+        // later depth capture, since the owner was never cleared).
+        waterreflection::Present();
+        volume::Finish(d);
+        Sleep(10);
+        return originalPresent(d,a,b,w,r);
+    }
     // Location IDs do not depend on the terrain-only camera layout. Cities
     // still render into the captured world depth buffer with other shaders.
     // The provider separately verifies the executable, coherent IDs and DB hierarchy.
@@ -181,7 +208,10 @@ HRESULT WINAPI HookedPresent(IDirect3DDevice9* d,const RECT* a,const RECT* b,HWN
     return originalPresent(d,a,b,w,r);
 }
 HRESULT WINAPI HookedReset(IDirect3DDevice9* d,D3DPRESENT_PARAMETERS* p) {
-    tuningoverlay::font.Reset();
+    // Shaders, managed textures (F7 font atlas) and shader-hash caches
+    // survive a device Reset; only D3DPOOL_DEFAULT resources are released
+    // below. Destroying shaders here forced a full HLSL recompile of
+    // every effect on the first frames after Alt-Tab/minimize restore.
     waterreflection::Reset(d);
     volume::Reset(d);
     watereffect::Reset(d);
@@ -192,8 +222,6 @@ HRESULT WINAPI HookedReset(IDirect3DDevice9* d,D3DPRESENT_PARAMETERS* p) {
     renderer::LocalLightingRenderer::Instance().Reset(d);
     renderer::LocalLightManager::Instance().Reset();
     weathervisuals::Reset(d);
-    renderer::ShaderCache::Instance().Clear();
-    renderer::DrawCallClassifier::Instance().ClearCache();
     renderer::DepthCapture::Instance().Reset(d);
     renderer::CameraCapture::Instance().Reset();
     HRESULT hr=originalReset(d,p);

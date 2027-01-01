@@ -220,8 +220,7 @@ inline bool Update(){
  const int curHover=HitItem(px,py);
  hover=dragItem>=0?dragItem:curHover;
  const int editItem=dragItem>=0?dragItem:curHover;
- if(down&&!mouseDown&&editItem>=0&&!renderer::locationtuning::editable&&!renderer::locationtuning::IsGlobal(items[editItem].section))renderer::EnvironmentProfileManager::Instance().WriteMenuReport("blocked control click");
- if(down&&(renderer::locationtuning::editable||(editItem>=0&&renderer::locationtuning::IsGlobal(items[editItem].section)))){
+ if(down&&editItem>=0){ // local preset when verified, global GraphicsEffects.ini otherwise (stock 3.3.5)
   if(!mouseDown&&curHover>=0){auto& i=items[curHover];if(i.kind==KIND_TOGGLE){i.value=!i.value;changed=Save(i);}else dragItem=curHover;}
   if(dragItem>=0){
    auto& i=items[dragItem];const float left=PanelX()+ItemColumn(dragItem)*columnWidth*uiScale;
@@ -252,7 +251,7 @@ inline void Draw(IDirect3DDevice9* d){
  auto label=[&](float xx,float yy,const std::string& text,DWORD color,float right){labels.push_back({xx,yy,right,text,color});};
  Rect(v,x,y,w,panelHeight,0xf5121820);Rect(v,x,y,w,30*uiScale,0xff1b3340);
  label(x+12*uiScale,y+5*uiScale,"Modern WoW Renderer",0xff8effbb,x+w);
- label(x+w-220*uiScale,y+5*uiScale,renderer::locationtuning::editable?"Local preset / F7 close":"Local locked / F7 close",0xffb5cbd6,x+w-12*uiScale);
+ label(x+w-220*uiScale,y+5*uiScale,renderer::locationtuning::editable?"Local preset / F7 close":"Global settings / F7 close",0xffb5cbd6,x+w-12*uiScale);
  for(size_t i=0;i<environmentLines.size();++i)label(x+12*uiScale,y+(36+23*i)*uiScale,environmentLines[i],i?0xffdce5ea:0xffffdc82,x+w-12*uiScale);
  const auto& manager=renderer::EnvironmentProfileManager::Instance();
  const bool zone=renderer::locationtuning::editZone||!renderer::locationtuning::active.areaId;
@@ -261,7 +260,7 @@ inline void Draw(IDirect3DDevice9* d){
  Rect(v,x+595*uiScale,y+132*uiScale,443*uiScale,25*uiScale,!zone?0xff246b47:0xff26343b);
  label(x+162*uiScale,y+135*uiScale,"Entire zone - "+manager.ZoneName(),0xffdce5ea,x+578*uiScale);
  label(x+602*uiScale,y+135*uiScale,renderer::locationtuning::active.areaId?"This subarea - "+manager.AreaName():"Subarea unavailable (Area 0)",0xffdce5ea,x+w-12*uiScale);
- label(x+12*uiScale,y+165*uiScale,!saveError.empty()?saveError:renderer::locationtuning::editable?"Subarea settings override zone settings.":"Local locked: "+manager.TuningBlockedReason()+" | Send MenuDiagnostics.log",0xffb5cbd6,x+w-12*uiScale);
+ label(x+12*uiScale,y+165*uiScale,!saveError.empty()?saveError:renderer::locationtuning::editable?"Subarea settings override zone settings.":"Zone presets off on this client; F7 edits global settings. ("+manager.TuningBlockedReason()+")",0xffb5cbd6,x+w-12*uiScale);
  for(int column=0;column<columns;++column){
   float xx=x+column*columnWidth*uiScale;
   if(column)Rect(v,xx-2*uiScale,ControlsY(),uiScale,panelHeight-196*uiScale,0xff2a3d48);
@@ -288,6 +287,36 @@ inline void Draw(IDirect3DDevice9* d){
  d->SetRenderState(D3DRS_ALPHABLENDENABLE,TRUE);d->SetRenderState(D3DRS_SRCBLEND,D3DBLEND_SRCALPHA);d->SetRenderState(D3DRS_DESTBLEND,D3DBLEND_INVSRCALPHA);
  d->SetRenderState(D3DRS_COLORWRITEENABLE,15);check(d->DrawPrimitiveUP(D3DPT_TRIANGLELIST,UINT(v.size()/3),v.data(),sizeof(V)),"DrawPrimitiveUP");
  if(hasFont)for(const auto& l:labels)font.Draw(d,l.x,l.y,l.text,l.color,l.right);
+ // The game hides the system cursor and draws its own cursor sprite as
+ // part of the UI, which this panel (drawn in EndScene, after the UI)
+ // covers. Draw our own arrow on top so the pointer stays visible while
+ // configuring, on stock clients without a hardware-cursor option too.
+ {
+  POINT p{};GetCursorPos(&p);ScreenToClient(creation.hFocusWindow,&p);
+  RECT client{};GetClientRect(creation.hFocusWindow,&client);
+  if(client.right>0&&client.bottom>0&&p.x>=0&&p.y>=0&&p.x<client.right&&p.y<client.bottom){
+   const float cx=float(p.x)*renderWidth/client.right,cy=float(p.y)*renderHeight/client.bottom;
+   const float s=1.25f*uiScale;
+   // Classic arrow outline, tip at the hotspot (0,0).
+   static const float shape[][2]={{0,0},{0,18},{5,13},{8,20},{11,18.5f},{8,12},{14,12}};
+   std::vector<V> cursor;
+   auto arrow=[&](float ox,float oy,float scale,DWORD color){
+    for(int i=1;i+1<7;++i){
+     V a{cx+ox+shape[0][0]*scale,cy+oy+shape[0][1]*scale,0,1,color};
+     V b{cx+ox+shape[i][0]*scale,cy+oy+shape[i][1]*scale,0,1,color};
+     V c{cx+ox+shape[i+1][0]*scale,cy+oy+shape[i+1][1]*scale,0,1,color};
+     cursor.insert(cursor.end(),{a,b,c});
+    }
+   };
+   arrow(-1.5f*s,-1.5f*s,s*1.18f,0xff000000); // black outline
+   arrow(0,0,s,0xffffffff);                    // white fill
+   d->SetVertexShader(nullptr);d->SetPixelShader(nullptr);d->SetFVF(D3DFVF_XYZRHW|D3DFVF_DIFFUSE);d->SetTexture(0,nullptr);
+   d->SetTextureStageState(0,D3DTSS_COLOROP,D3DTOP_SELECTARG1);d->SetTextureStageState(0,D3DTSS_COLORARG1,D3DTA_DIFFUSE);
+   d->SetTextureStageState(0,D3DTSS_ALPHAOP,D3DTOP_SELECTARG1);d->SetTextureStageState(0,D3DTSS_ALPHAARG1,D3DTA_DIFFUSE);
+   d->SetTextureStageState(1,D3DTSS_COLOROP,D3DTOP_DISABLE);
+   check(d->DrawPrimitiveUP(D3DPT_TRIANGLELIST,UINT(cursor.size()/3),cursor.data(),sizeof(V)),"DrawCursor");
+  }
+ }
  check(raw->Apply(),"RestoreState");raw->Release();
 }
 }

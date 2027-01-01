@@ -108,6 +108,7 @@ namespace renderer
 
         VolumetricSettings m_settings;
         IDirect3DDevice9* m_owner = nullptr;
+        IDirect3DDevice9* m_shaderOwner = nullptr;
         uint32_t m_fullWidth = 0, m_fullHeight = 0, m_lowWidth = 0, m_lowHeight = 0;
         D3DFORMAT m_targetFormat = D3DFMT_UNKNOWN;
         ComPtr<IDirect3DTexture9> m_integratedTexture;
