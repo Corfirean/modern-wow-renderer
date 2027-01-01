@@ -29,6 +29,8 @@ namespace renderer
         // True only when this clear starts a new capture, not for later clears.
         bool BeforeClear(IDirect3DDevice9* device, DWORD count, const D3DRECT* rects, DWORD flags, float z);
         void OnFrameEnd(IDirect3DDevice9* device);
+        // Drop every captured resource without D3D calls (stale frame).
+        void Abandon();
         void Reset(IDirect3DDevice9* device);
 
         // Depth resources
@@ -54,5 +56,6 @@ namespace renderer
         IDirect3DDevice9* m_owner = nullptr;
 
         uint32_t m_depthFrames = 0;
+        uint64_t m_captureTick = 0;
     };
 }

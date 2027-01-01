@@ -1,3 +1,4 @@
+#include <windows.h> // GetTickCount64
 #include "DepthCapture.h"
 #include "DepthCapturePolicy.h"
 #include "../Diagnostics/RendererDiagnostics.h"
@@ -63,8 +64,20 @@ namespace renderer
     bool DepthCapture::BeforeClear(IDirect3DDevice9* device, DWORD count, const D3DRECT* rects, DWORD flags, float z)
     {
         if (!device || !m_origGetDepth || !m_origSetDepth ||
-            !(flags & D3DCLEAR_ZBUFFER) || z != 1.0f || m_owner != nullptr)
+            !(flags & D3DCLEAR_ZBUFFER) || z != 1.0f)
             return false;
+
+        if (m_owner != nullptr)
+        {
+            // A capture still open at a new full clear means its Present
+            // never finished it (minimized/device-lost early return, or a
+            // frame the game abandoned). Same-frame clears arrive within
+            // milliseconds; anything older is stale and would otherwise
+            // block depth capture for the rest of the session.
+            if (GetTickCount64() - m_captureTick < 1000)
+                return false;
+            Abandon();
+        }
 
         ComPtr<IDirect3DSurface9> rt, back, ds;
         D3DSURFACE_DESC desc{}, rd{};
@@ -128,16 +141,32 @@ namespace renderer
         m_originalDepth = ds;
         m_target = rt;
         m_owner = device;
+        m_captureTick = GetTickCount64();
         ++m_depthFrames;
         RendererDiagnostics::Instance().RecordDepthCapture();
         RendererDiagnostics::Instance().LogOnce("DepthCapture", "active", "INTZ depth capture active.");
         return true;
     }
 
+    void DepthCapture::Abandon()
+    {
+        m_depthSurface.Reset();
+        m_depthTexture.Reset();
+        m_originalDepth.Reset();
+        m_target.Reset();
+        m_owner = nullptr;
+        m_captureTick = 0;
+    }
+
     void DepthCapture::OnFrameEnd(IDirect3DDevice9* device)
     {
         if (m_owner && m_owner != device)
+        {
+            // Resources belong to another device; releasing the ComPtrs is
+            // safe, calling into that device is not. Never stay stale.
+            Abandon();
             return;
+        }
 
         if (m_owner && m_origGetDepth && m_origSetDepth)
         {
@@ -148,11 +177,7 @@ namespace renderer
             }
         }
 
-        m_depthSurface.Reset();
-        m_depthTexture.Reset();
-        m_originalDepth.Reset();
-        m_target.Reset();
-        m_owner = nullptr;
+        Abandon();
     }
 
     void DepthCapture::Reset(IDirect3DDevice9* device)

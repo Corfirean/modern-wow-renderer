@@ -52,6 +52,8 @@ namespace renderer
         sceneColor = nullptr;
         sceneSurface = nullptr;
         atmosphereNoise = nullptr;
+        waterMaskTexture = nullptr;
+        waterDepthTexture = nullptr;
 
         depthAvailable = false;
         cameraValid = false;

@@ -159,9 +159,16 @@ HRESULT WINAPI HookedEndScene(IDirect3DDevice9* device)
 }
 
 HRESULT WINAPI HookedPresent(IDirect3DDevice9* d,const RECT* a,const RECT* b,HWND w,const RGNDATA* r) {
+    if (!originalPresent) return D3DERR_INVALIDCALL;
     if (DeviceUnavailable(d)) {
         // Minimized / device lost: skip every effect pass and yield the
-        // frame instead of spinning Present at full CPU.
+        // frame instead of spinning Present at full CPU. Still finish the
+        // captured frame: leaving DepthCapture/volume holding the INTZ
+        // surface and backbuffer from before the minimize made the first
+        // restored frame composite with stale resources (and blocked every
+        // later depth capture, since the owner was never cleared).
+        waterreflection::Present();
+        volume::Finish(d);
         Sleep(10);
         return originalPresent(d,a,b,w,r);
     }
